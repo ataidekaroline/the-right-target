@@ -1,0 +1,24 @@
+# Trabalho atual
+- [x] Alertas pelo Telegram via webhook do n8n, com trava contra repetição, pausa geral e alerta de teste.
+- [x] Memória RAM DDR3 1333MHz com regras de frequência, capacidade e formato; dissipador removido do card.
+- [x] Lista de 15 lojas confiáveis no motor de busca, no filtro e nos cards (etiqueta de origem); leitores de preço para Amazon, Gigantec, Patoloco, WAZ, Guerra Digital, Inpower, FGTEC e Magalu.
+- [ ] Mercado Livre e Shopee: leitura pública testada e barrada (verificação de segurança e login); dependem dos acessos oficiais solicitados.
+- [ ] GK InfoStore: aceita e pesquisada, mas a busca na web ainda não devolve páginas de produto dela.
+- [x] Cada card lista o menor preço de cada loja e o gráfico completo tem uma linha por loja; KaBuM!, Pichau e TerabyteShop usam a busca interna com estoque; os 12 produtos foram revistos.
+- [x] PS5 rastreado na KaBuM! pelo link informado; card com preço, desconto no Pix e foto conferido.
+- [x] Memória RAM com a oferta do AliExpress informada; os 12 produtos revistos.
+- [x] AliExpress aceita Marcas+ ou anúncio com nota acima de 4,6 e 100+ vendas, sem preço suspeito.
+- [x] Acesso exclusivo trocado para o novo e-mail e senha; login e adição de produto verificados no painel.
+- [ ] Shopee pela API de afiliados: leitura pronta; aguarda App ID e Secret para conferir preços reais.
+- [x] Comparação de anúncios equivalentes por IA a partir do nome ou do link do produto, verificada no painel.
+- [x] Buscas independentes nas cinco lojas, leitura adicional com Firecrawl e resumo de confirmação por loja.
+- [x] Atualização dos 12 produtos; preços de Pichau e TerabyteShop salvos e comparação e filtros verificados no painel.
+- [x] Testes das regras e privacidade verificados; acompanhamento diário existente preservado.
+- [ ] Confirmar primeira execução diária (meio-dia de Brasília) após publicação; Mercado Livre e Shopee aguardam páginas com preços acessíveis.
+- [x] AliExpress somente Marcas+, dupla verificação antes de atualizar, aviso de alteração de preço e ilustrações nos cards sem foto.
+- [x] Tela de acesso exclusivo e identidade visual.
+- [x] Produtos e histórico privados no Lovable Cloud.
+- [x] Painel com filtros, cadastro, edição e gráficos; acesso e alterações verificados no navegador.
+- [x] Serper seguro e atualização real de ofertas; preços confirmados em KaBuM!, Pichau e TerabyteShop, sem inventar valores das demais lojas.
+- [x] Agendamento diário criado às 09h de Brasília; primeira execução diária depende da publicação.
+- [x] Regras verificadas por testes e interações em computador e celular.

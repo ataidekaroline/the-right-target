@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797108992734,
+      "tag": "0000_create_private_price_monitor",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797109427555,
+      "tag": "0001_optimize_private_owner_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797111632909,
+      "tag": "0002_allow_aliexpress_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797117640745,
+      "tag": "0003_change_exclusive_owner_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797123109318,
+      "tag": "0004_expand_trusted_stores",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797124134519,
+      "tag": "0005_telegram_alerts",
+      "breakpoints": true
+    }
+  ]
+}

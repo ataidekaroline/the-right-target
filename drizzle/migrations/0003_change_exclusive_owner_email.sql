@@ -1,0 +1,3 @@
+ALTER POLICY "Exclusive owner access" ON public.monitored_products USING (((SELECT auth.jwt()) ->> 'email') = 'owner@example.com') WITH CHECK (((SELECT auth.jwt()) ->> 'email') = 'owner@example.com');
+ALTER POLICY "Exclusive owner access" ON public.price_history USING (((SELECT auth.jwt()) ->> 'email') = 'owner@example.com') WITH CHECK (((SELECT auth.jwt()) ->> 'email') = 'owner@example.com');
+ALTER POLICY "Exclusive owner access" ON public.product_offers USING (((SELECT auth.jwt()) ->> 'email') = 'owner@example.com') WITH CHECK (((SELECT auth.jwt()) ->> 'email') = 'owner@example.com');

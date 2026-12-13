@@ -1,0 +1,3 @@
+import { createFileRoute } from '@tanstack/react-router';
+import { Login } from '@/components/login';
+export const Route = createFileRoute('/auth')({ head: () => ({ meta: [{ title: 'Entrar | Monitoramento Personalizado' }, { name: 'description', content: 'Acesso exclusivo ao seu radar de ofertas.' }, { property: 'og:title', content: 'Monitoramento Personalizado' }, { property: 'og:description', content: 'Seu painel privado de preços.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex, nofollow' }] }), component: Login });
