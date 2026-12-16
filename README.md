@@ -6,7 +6,7 @@
 
 ### Smart deal radar and price-history tracker for PC hardware and gaming gear
 
-A private, single-owner web app that watches fifteen trusted Brazilian stores,<br />
+A private, single-owner web app that watches twenty-three trusted Brazilian stores,<br />
 confirms every price twice, keeps a per-store price history and pings Telegram<br />
 the moment a product reaches its target price.
 

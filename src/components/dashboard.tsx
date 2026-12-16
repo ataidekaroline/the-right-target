@@ -7,7 +7,7 @@ import { Search, Plus, RefreshCw, LogOut, ArrowUpRight, ArrowRight, TrendingDown
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Brand } from './brand';
-import { CATEGORIES, STORES, hasStoreOffer, money, orderProducts, percentageChange, priceStatus, storeForUrl, storeTag, bestHistory, cheapestPerStore, type Product, type History, type Offer, type Match } from '@/lib/monitor';
+import { CATEGORIES, STORES, hasStoreOffer, money, orderProducts, percentageChange, priceStatus, storeForUrl, storeTag, bestHistory, comparisonOffers, type Product, type History, type Offer, type Match } from '@/lib/monitor';
 import { ProductArt } from './product-art';
 import { addProduct, updateProduct, deleteProduct, syncPrices, searchOffers, getProductDetail, findEquivalents, getAlertSettings, setAlertsEnabled, sendTestAlert } from '@/lib/monitor.functions';
 const Chart = lazy(() => import('./price-chart'));
@@ -25,7 +25,7 @@ function ProductCard({ product, onHistory }: { product: Product; onHistory: (p: 
   const [confirmDelete, setConfirmDelete] = useState(false); const remove = useServerFn(deleteProduct);
   const deletion = useMutation({ mutationFn: remove, onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['products'] }); queryClient.removeQueries({ queryKey: ['product-detail', product.id] }); toast.success('Produto removido do radar.'); }, onError: () => toast.error('Não foi possível excluir o produto.') });
   const below = product.current_price !== null && product.current_price <= product.target_price;
-  const history = data?.history ?? []; const best = bestHistory(history); const first = best[0]; const storePrices = cheapestPerStore(data?.offers ?? []); const change = first && product.current_price !== null ? percentageChange(hoverPrice ?? product.current_price, first.price) : 0;
+  const history = data?.history ?? []; const best = bestHistory(history); const first = best[0]; const storePrices = comparisonOffers(data?.offers ?? []); const change = first && product.current_price !== null ? percentageChange(hoverPrice ?? product.current_price, first.price) : 0;
   const priceNote = priceStatus(best, product.last_checked_at);
   const status = product.is_urgent ? 'URGENTE' : below ? 'ABAIXO DA META' : change < 0 ? 'CAIU HOJE' : 'MONITORANDO';
   const monthAgo = new Date(); monthAgo.setDate(monthAgo.getDate() - 30);

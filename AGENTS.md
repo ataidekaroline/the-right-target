@@ -32,11 +32,14 @@ use the editor.
 ## Private price monitor
 - Keep sign-in at `/` and `/auth`, and private pages beneath the client-only `_authenticated` gate; every private server function must also validate the exclusive owner through auth middleware.
 - Store all products, price history and offer comparisons in Lovable Cloud; query and invalidate product and detail keys together after mutations.
-- Keep the Serper connection server-only in `prices.server.ts`, using the verified connector gateway credentials; reject all offer URLs outside the approved store domain list.
-- Search each approved store independently and persist its confirmation summary, so search ranking cannot suppress another store; store filters include secondary offers as well as the best offer.
+- Serper stays server-only in `prices.server.ts` (`SERPER_API_KEY`, else the gateway): one request per product (`webSearches`); sweeps skip what `needsSync` rejects; reject all offer URLs outside the approved store domain list.
+- Search each approved store independently and persist its confirmation summary, so search ranking cannot suppress another store; store filters include secondary offers too.
 - Use server-only gateway-backed Firecrawl for product-page fallbacks within the per-store budget in `READER_PAGES` (never above two per store per search, none for KaBuM!, Mercado Livre and Shopee); accept only matching structured product data, never login pages or snippets.
 - The store list lives in `STORES`/`STORE_DOMAINS` (`monitor.ts`) and in the database functions `allowed_store`/`allowed_offer_url`; change them together. A store without readable JSON-LD gets its page read in `extractMarkupOffer`, which requires the page to name itself as the requested link and to show stock.
-- Marketplaces carry a seller rule: Magalu only when sold and delivered by Magalu, Amazon preferring its own offers over partner sellers; Inpower stock comes from its `IsPurchasable` flag, not its JSON-LD.
+- Marketplaces carry a seller rule: Magalu only when sold and delivered by Magalu (partners only for "Livros"), Amazon preferring its own offers over partner sellers; Inpower stock comes from its `IsPurchasable` flag, not its JSON-LD.
+- Amazon offers are keyed by ASIN (`canonicalOfferUrl`); a registered link of any store skips the title match (`linkKey`); the Amazon one replaces every other Amazon result. `amazonPrices` reads the price to pay first and a struck price only as `original_price`; stock is "Em estoque" or the buy button.
+- `storesForCategory`: "Livros" searches `BOOK_STORES` plus marketplaces, others skip them; books validate only by `BOOK_RULES`.
+- Categories live only in `CATEGORIES` (`monitor.ts`), read by form, filters and server validation.
 - `collectOffers` reads stores in parallel behind one connection gate and merges results in store order, so results never depend on timing.
 - Each store's own search page is the stock-aware candidate source next to Serper: KaBuM! by direct fetch, Pichau (prices and stock read from the search itself) and TerabyteShop (in-stock links only) through one Firecrawl read each per search.
 - `price_history` holds one point per store per check; derive the best-price series with `bestHistory` and the card's store list with `cheapestPerStore`.

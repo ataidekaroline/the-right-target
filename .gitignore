@@ -30,23 +30,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-# Environment and secrets
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-*.p12
-*.pfx
-secrets.json
-credentials.json
-
-# Tooling caches and local data
-.oj-cache
-*.tsbuildinfo
-coverage
-.cache
-.supabase
-supabase/.temp
-supabase/.branches

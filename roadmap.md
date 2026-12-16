@@ -22,3 +22,5 @@
 - [x] Serper seguro e atualização real de ofertas; preços confirmados em KaBuM!, Pichau e TerabyteShop, sem inventar valores das demais lojas.
 - [x] Agendamento diário criado às 09h de Brasília; primeira execução diária depende da publicação.
 - [x] Regras verificadas por testes e interações em computador e celular.
+- [x] Livros: Magalu com livraria parceira, link cadastrado de qualquer loja lido como o produto e Companhia das Letras na lista; conferido em busca real do Wild Cards 2.
+- [x] Documento de 14/12 (testado em 15/12; README e GitHub ainda não atualizados): 25 lojas nacionais novas em lista única, AliExpress só em Controles & Periféricos e Armazenamento & RAM, bloqueio de usados, até 4 vendedores por marketplace no card, atualização automática a cada 5 horas, README e GitHub.

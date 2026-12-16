@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestHistory, cheapestPerStore, matchesProduct } from '@/lib/monitor';
+import { bestHistory, cheapestPerStore, comparisonOffers, isValidProductTitle, matchesProduct } from '@/lib/monitor';
 import { parseKabumSearch, parsePichauSearch, parseTerabyteSearch } from '@/lib/prices.server';
 
 const ps5 = 'PlayStation 5 (825GB ou 1TB - Padrão ou Slim com Controle DualSense)';
@@ -63,5 +63,14 @@ describe('Preços por loja', () => {
   it('o melhor preço de cada verificação é o menor entre as lojas daquele momento', () => {
     const history = [{ price: 100, recorded_at: '2026-12-11T15:00:00Z', store: 'KaBuM!' }, { price: 120, recorded_at: '2026-12-12T15:00:00Z', store: 'KaBuM!' }, { price: 110, recorded_at: '2026-12-12T15:00:00Z', store: 'Pichau' }];
     expect(bestHistory(history).map(p => [p.price, p.store])).toEqual([[100, 'KaBuM!'], [110, 'Pichau']]);
+  });
+  it('compara uma oferta por loja e até quatro vendedores por marketplace, do menor preço ao maior', () => {
+    const offers = [{ store: 'KaBuM!', price: 300 }, { store: 'KaBuM!', price: 290 }, ...[250, 260, 270, 280, 285].map(price => ({ store: 'Shopee', price })), { store: 'Amazon BR', price: 255 }];
+    expect(comparisonOffers(offers).map(o => [o.store, o.price])).toEqual([['Shopee', 250], ['Amazon BR', 255], ['Shopee', 260], ['Shopee', 270], ['Shopee', 280], ['KaBuM!', 290]]);
+  });
+  it('recusa usados, recondicionados, vitrine, mineração e sem caixa em qualquer loja', () => {
+    for (const title of ['Placa de Vídeo RTX 3060 12GB Usada', 'Placa de Vídeo RTX 3060 seminova', 'RTX 3060 12GB Recondicionado', 'RTX 3060 Refurbished', 'RTX 3060 Open Box', 'RTX 3060 de vitrine', 'RTX 3060 mostruário', 'RTX 3060 99% novo', 'RTX 3060 second hand', 'RTX 3060 pre-owned', 'RTX 3060 minerada', 'RTX 3060 de mineração', 'RTX 3060 sem caixa', 'RTX 3060 no box']) expect(isValidProductTitle(title, 'Placas de Vídeo', 'RTX 3060'), title).toBe(false);
+    expect(isValidProductTitle('Placa de Vídeo Galax GeForce RTX 3060 12GB', 'Placas de Vídeo', 'RTX 3060')).toBe(true);
+    expect(isValidProductTitle('Duna - Livro usado', 'Livros', 'Duna')).toBe(false);
   });
 });

@@ -1,19 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import { isProductUrl, storeForUrl, storeSearches, parseBRL, matchesProduct, sortedOffers, aliexpressSearchUrl, confirmTwice, searchVariants, isValidProductTitle, passesPriceFloor, type Offer, type Product, type Listing } from './monitor';
+import { STORES, aliexpressAllowed, canonicalOfferUrl, isProductUrl, storeForUrl, webSearches, parseBRL, matchesProduct, sortedOffers, aliexpressSearchUrl, confirmTwice, searchVariants, isValidProductTitle, passesPriceFloor, type Offer, type Product, type Listing } from './monitor';
 import { z } from 'zod';
 import { shopeeConfigured, shopeeOffers } from './shopee.server';
 import { notifyPriceAlert } from './alerts.server';
 const resultSchema = z.object({ organic: z.array(z.object({ title: z.string(), link: z.string(), snippet: z.string().optional(), imageUrl: z.string().optional() })).optional() });
-// One search per store adds up fast, so searches share a small queue and wait out the service's rate limit.
+// Searches share a small queue and wait out the service's rate limit.
 let serperActive = 0; const serperWaiting: (() => void)[] = [];
 export async function serperSearch(query: string): Promise<z.infer<typeof resultSchema>> {
-  const apiKey = process.env['UDC_SERPER_API_KEY']; const gatewayKey = process.env['LOVABLE_API_KEY'];
-  if (!apiKey || !gatewayKey) throw new Error('Conecte o Serper para iniciar as buscas.');
+  // The owner's own key, when saved, goes straight to Serper; otherwise the connector gateway credentials are used.
+  const ownKey = (process.env['SERPER_API_KEY'] ?? '').trim(); const apiKey = (process.env['UDC_SERPER_API_KEY'] ?? '').trim(); const gatewayKey = (process.env['LOVABLE_API_KEY'] ?? '').trim();
+  if (!ownKey && (!apiKey || !gatewayKey)) throw new Error('Conecte o Serper para iniciar as buscas.');
+  const endpoint = ownKey ? 'https://google.serper.dev/search' : 'https://connector-gateway.lovable.dev/udc_serper/search';
+  const auth: Record<string, string> = ownKey ? { 'X-API-KEY': ownKey } : { Authorization: `Bearer ${gatewayKey}`, 'X-Connection-Api-Key': apiKey };
   if (serperActive >= 4) await new Promise<void>(resolve => serperWaiting.push(resolve)); else serperActive++;
   try {
     for (let attempt = 0; ; attempt++) {
-      const response = await fetch('https://connector-gateway.lovable.dev/udc_serper/search', { method: 'POST', headers: { Authorization: `Bearer ${gatewayKey}`, 'X-Connection-Api-Key': apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: query, gl: 'br', hl: 'pt-br', num: 10 }), signal: AbortSignal.timeout(18000) });
+      const response = await fetch(endpoint, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: query, gl: 'br', hl: 'pt-br', num: 10 }), signal: AbortSignal.timeout(18000) });
       if (response.status === 429 && attempt < 3) { await response.body?.cancel(); await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1))); continue; }
       if (!response.ok) { const body = await response.text(); console.error(`Serper [${response.status}]: ${body}`); throw new Error(`A pesquisa do Serper falhou (${response.status}). Confira a conexão e o saldo do serviço.`); }
       return resultSchema.parse(await response.json());
@@ -48,21 +51,38 @@ const samePath = (a: string, b: string) => { try { return new URL(a, b).pathname
 function pixNear(html: string, index: number): boolean { return index >= 0 && /\bpix\b/i.test(html.slice(index, index + 700).replace(/<[^>]+>/g, ' ')); }
 // Stores without a readable JSON-LD product: Amazon, Nuvemshop (Guerra Digital), and microdata or OpenGraph pages (Gigantec, Patoloco, FGTEC).
 // The page must name itself as the requested link and show stock; a price alone is never enough.
-export function extractMarkupOffer(html: string, term: string, url: string): PageOffer | null {
+const brl = (text: string | undefined): number | null => { const m = /R\$\s*([\d.]+),(\d{2})/.exec((text ?? '').replace(/&nbsp;|\u00a0/g, ' ')); const value = m?.[1] && m[2] ? Number(`${m[1].replace(/\./g, '')}.${m[2]}`) : NaN; return Number.isFinite(value) && value > 0 ? value : null; };
+// Amazon's price to pay comes first; the struck "De:" price is only ever the original price, never the current one.
+export function amazonPrices(html: string): { price: number; original: number | null } | null {
+  const core = html.indexOf('id="corePriceDisplay_desktop_feature_div"'); const block = core < 0 ? '' : html.slice(core, core + 9000);
+  const whole = (text: string) => { const m = /a-price-whole">([\d.]+)<[\s\S]{0,160}?a-price-fraction">(\d{2})</.exec(text); return m?.[1] && m[2] ? Number(`${m[1].replace(/\./g, '')}.${m[2]}`) : null; };
+  const pay = block.search(/class="[^"]*\b(?:priceToPay|apexPriceToPay)\b/); const paying = pay < 0 ? '' : block.slice(pay, pay + 1200);
+  let price = pay < 0 ? null : whole(paying) ?? brl(/a-offscreen">([^<]+)</.exec(paying)?.[1]);
+  const alt = html.indexOf('id="corePrice_feature_div"'); const second = alt < 0 ? '' : html.slice(alt, alt + 6000);
+  if (!price) price = brl(/class="a-price(?![^"]*a-text-price)[^"]*"[^>]*>\s*<span[^>]*class="a-offscreen"[^>]*>([^<]+)</.exec(second)?.[1]);
+  // Older layouts carry no priceToPay marker; struck prices never use a-price-whole, so the first one is still the price to pay.
+  if (!price) price = whole(block);
+  if (!price || price <= 0) return null;
+  const struck = (text: string) => brl(/data-a-strike="true"[\s\S]{0,200}?a-offscreen">([^<]+)</.exec(text)?.[1]) ?? brl(/class="[^"]*\bbasisPrice\b[^"]*"[\s\S]{0,400}?a-offscreen">([^<]+)</.exec(text)?.[1]);
+  const original = struck(block) ?? struck(second);
+  return { price, original: original && original > price ? original : null };
+}
+export function extractMarkupOffer(html: string, term: string, url: string, direct = false): PageOffer | null {
   const store = storeForUrl(url); if (!store || !isProductUrl(url)) return null;
   if (store === 'Amazon BR') {
     const asin = /\/(?:dp|gp\/product)\/([A-Z0-9]{10})/.exec(new URL(url).pathname)?.[1]; const title = /id="productTitle"[^>]*>([^<]+)</.exec(html)?.[1];
     const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? '';
     const core = html.indexOf('id="corePriceDisplay_desktop_feature_div"'); const stock = html.indexOf('id="availability"');
-    if (!asin || !title || core < 0 || stock < 0 || !canonical.includes(`/dp/${asin}`) || !matchesProduct(term, decodeEntities(title))) return null;
-    if (!/em estoque/i.test(html.slice(stock, stock + 1500).replace(/<[^>]+>/g, ' '))) return null;
-    const value = /a-price-whole">([\d.]+)<[\s\S]{0,160}?a-price-fraction">(\d{2})</.exec(html.slice(core, core + 9000)); if (!value?.[1] || !value[2]) return null;
-    const price = Number(`${value[1].replace(/\./g, '')}.${value[2]}`); if (!Number.isFinite(price) || price <= 0) return null;
+    if (!asin || !title || core < 0 || stock < 0 || !canonical.includes(`/dp/${asin}`) || !(direct || matchesProduct(term, decodeEntities(title)))) return null;
+    // Some pages swap "Em estoque" for a delivery notice; the buy button then proves the offer can be bought.
+    const availability = html.slice(stock, stock + 1500).replace(/<[^>]+>/g, ' ');
+    if (/n[aã]o dispon[ií]vel|indispon[ií]vel/i.test(availability) || !(/em estoque/i.test(availability) || /<input[^>]+id="add-to-cart-button"/.test(html))) return null;
+    const prices = amazonPrices(html); if (!prices) return null; const { price, original } = prices; const promo = original ? ' · preço promocional à vista' : ' · confirme pagamento';
     const merchant = html.indexOf('odf-feature-text-desktop-merchant-info'); const seller = merchant < 0 ? '' : html.slice(merchant, merchant + 900).replace(/^[^>]*>/, '').replace(/<[^>]+>/g, ' ');
-    return { price, original: null, image: /\ssrc="(https:[^"]+)"/.exec(/<img[^>]+id="landingImage"[^>]*>/.exec(html)?.[0] ?? '')?.[1] ?? null, name: decodeEntities(title), condition: /Amazon\.com\.br/.test(seller) ? `${AMAZON_OWN} · confirme pagamento` : 'Vendido por parceiro na Amazon · confirme vendedor e pagamento' };
+    return { price, original, image: /\ssrc="(https:[^"]+)"/.exec(/<img[^>]+id="landingImage"[^>]*>/.exec(html)?.[0] ?? '')?.[1] ?? null, name: decodeEntities(title), condition: /Amazon\.com\.br/.test(seller) ? `${AMAZON_OWN}${promo}` : `Vendido por parceiro na Amazon${original ? ' · preço promocional à vista' : ''} · confirme vendedor e pagamento` };
   }
   const name = metaContent(html, 'og:title'); const self = metaContent(html, 'og:url') ?? /<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)["']/i.exec(html)?.[1] ?? null;
-  if (!name || !self || storeForUrl(self) !== store || !samePath(self, url) || !matchesProduct(term, name)) return null;
+  if (!name || !self || storeForUrl(self) !== store || !samePath(self, url) || !(direct || matchesProduct(term, name))) return null;
   const image = metaContent(html, 'og:image');
   const variants = /LS\.variants\s*=\s*(\[.*?\]);/.exec(html)?.[1];
   if (variants) {
@@ -84,8 +104,8 @@ export function extractMarkupOffer(html: string, term: string, url: string): Pag
   if (metaContent(html, 'product:price:currency') !== 'BRL' || !Number.isFinite(price) || price <= 0) return null;
   return { price, original: null, image, name, condition: DEFAULT_CONDITION };
 }
-const AMAZON_OWN = 'Vendido e entregue por Amazon.com.br';
-export function extractJsonOffer(html: string, term: string, url: string): PageOffer | null {
+const AMAZON_OWN = 'Vendido e entregue por Amazon.com.br'; const MAGALU_OWN = 'Vendido e entregue por Magalu';
+export function extractJsonOffer(html: string, term: string, url: string, direct = false): PageOffer | null {
   if (!isProductUrl(url)) return null;
   if (storeForUrl(url) === 'Pichau') {
     const schema = z.object({ name: z.string(), url_key: z.string(), stock_status: z.string(), image: z.object({ url: z.string() }).optional(), pichau_prices: z.object({ avista: z.number().positive(), avista_method: z.string(), final_price: z.number().positive() }) });
@@ -106,7 +126,7 @@ export function extractJsonOffer(html: string, term: string, url: string): PageO
             if (char === '{') depth++;
             if (char === '}' && --depth === 0) {
               const parsed = schema.safeParse(JSON.parse(text.slice(start, end + 1)));
-              if (parsed.success && new URL(url).pathname.replace(/\/$/, '') === `/${parsed.data.url_key}` && matchesProduct(term, parsed.data.name)) {
+              if (parsed.success && new URL(url).pathname.replace(/\/$/, '') === `/${parsed.data.url_key}` && (direct || matchesProduct(term, parsed.data.name))) {
                 const p = parsed.data;
                 if (p.stock_status !== 'IN_STOCK') return null;
                 const pix = p.pichau_prices.avista_method.toUpperCase() === 'PIX';
@@ -126,7 +146,7 @@ export function extractJsonOffer(html: string, term: string, url: string): PageO
       const result = schema.safeParse(JSON.parse(nextData?.[1] ?? '{}'));
       if (result.success) {
         const p = result.data.props.pageProps.product;
-        if (p.available && new URL(url).pathname.startsWith(`/produto/${p.id}/`) && matchesProduct(term, p.title)) {
+        if (p.available && new URL(url).pathname.startsWith(`/produto/${p.id}/`) && (direct || matchesProduct(term, p.title))) {
           const pix = /à vista no PIX/i.test(html.replace(/<[^>]+>/g, ''));
           return { price: pix ? p.prices.priceWithDiscount : p.prices.price, original: pix && p.prices.price > p.prices.priceWithDiscount ? p.prices.price : null, image: p.thumbnail ?? null, name: p.title, condition: pix ? `${p.prices.discountPercentage ? `${p.prices.discountPercentage}% OFF · ` : ''}À vista no Pix` : 'Preço informado pela loja · confirme pagamento' };
         }
@@ -144,7 +164,7 @@ export function extractJsonOffer(html: string, term: string, url: string): PageO
         if (Array.isArray(row['@graph'])) queue.push(...row['@graph']);
         // Inpower's structured data says "in stock" even for products it cannot sell; its own purchase flag decides.
         if (storeForUrl(url) === 'Inpower' && /"IsPurchasable":(true|false)/.exec(html)?.[1] !== 'true') return null;
-        if (row['@type'] === 'Product' && typeof row['name'] === 'string' && matchesProduct(term, row['name']) && row['offers']) {
+        if (row['@type'] === 'Product' && typeof row['name'] === 'string' && (direct || matchesProduct(term, row['name'])) && row['offers']) {
           const offers = Array.isArray(row['offers']) ? row['offers'] : [row['offers']];
           for (const offer of offers) {
             if (!offer || typeof offer !== 'object') continue;
@@ -166,10 +186,13 @@ export function extractJsonOffer(html: string, term: string, url: string): PageO
               if (visiblePrice === price && /\bpix\b/i.test(block?.[2] ?? '')) return { price, original: null, image, name: row['name'], condition: 'À vista no Pix' };
             }
             if (storeForUrl(url) === 'Magalu') {
-              // Magalu is a marketplace: only what it sells and delivers itself is trusted.
-              const seller = /Vendido e entregue por\s*<span[^>]*>([^<]+)</i.exec(html)?.[1]?.trim() ?? '';
-              if (!/^(magalu|magazine luiza)$/i.test(seller)) return null;
-              return { price, original: null, image, name: row['name'], condition: 'Vendido e entregue por Magalu · confirme pagamento' };
+              // Magalu is a marketplace: the seller is always named, and `collectOffers` keeps partner sellers only for books.
+              const label = /Vendido (e entregue )?por\s*<span[^>]*>([^<]+)<\/span>(?:\s*e entregue por\s*<span[^>]*>([^<]+)<)?/i.exec(html); const seller = decodeEntities(label?.[2] ?? '');
+              if (!label || !seller) return null;
+              const magalu = /^(magalu|magazine luiza)$/i;
+              if (label[1] && magalu.test(seller)) return { price, original: null, image, name: row['name'], condition: `${MAGALU_OWN} · confirme pagamento` };
+              if (magalu.test(seller)) return null;
+              return { price, original: null, image, name: row['name'], condition: `Vendido por ${seller.slice(0, 60)} no Magalu${magalu.test((label[3] ?? '').trim()) ? ' · entregue por Magalu' : ''} · confirme vendedor e pagamento` };
             }
             return { price, original: null, image, name: row['name'], condition: DEFAULT_CONDITION };
           }
@@ -177,7 +200,7 @@ export function extractJsonOffer(html: string, term: string, url: string): PageO
       }
     } catch { continue; }
   }
-  return extractMarkupOffer(html, term, url);
+  return extractMarkupOffer(html, term, url, direct);
 }
 const STORE_SEARCH_PAGES = ['https://www.pichau.com.br/search?q=', 'https://www.terabyteshop.com.br/busca?str='];
 async function scrapeStorePage(url: string, kind: 'product' | 'aliexpress' | 'storeSearch' = 'product'): Promise<string | null> {
@@ -194,12 +217,15 @@ async function scrapeStorePage(url: string, kind: 'product' | 'aliexpress' | 'st
 }
 const ALI_COOKIE = 'aep_usuc_f=site=bra&c_tp=BRL&region=BR&b_locale=pt_BR; intl_locale=pt_BR';
 const ALI_NOTE = 'preço anunciado; confirme variação, impostos e frete';
-const ALI_MIN_RATING = 4.6; const ALI_MIN_SALES = 100;
-// A listing is trusted with the Marcas+ or Choice badge, or with a rating of 4.6 or more and at least 100 sales; returns its label or null.
-export function aliexpressTrust(item: { badge: 'Marcas+' | 'Choice' | null; rating: number | null; sales: number }): string | null {
-  if (item.badge) return `${item.badge} · ${ALI_NOTE}`;
-  if (item.rating !== null && item.rating >= ALI_MIN_RATING && item.sales >= ALI_MIN_SALES) return `Vendedor bem avaliado · nota ${item.rating.toFixed(1).replace('.', ',')} · ${item.sales >= 1000 ? `${Math.floor(item.sales / 1000)} mil+` : item.sales} vendas · ${ALI_NOTE}`;
-  return null;
+const ALI_MIN_RATING = 4.6;
+// A listing needs the Choice, Marcas+ or official-store badge, or a rating shown of 4.6 or more; a rating shown below 4.6 or none at all without a badge blocks it. Listings shipped from Brazil follow the same rule. Returns the listing's label or null.
+export function aliexpressTrust(item: { badge: 'Marcas+' | 'Choice' | 'Loja Oficial' | null; rating: number | null; sales: number; local?: boolean }): string | null {
+  if (item.rating !== null && item.rating < ALI_MIN_RATING) return null;
+  const origin = item.local ? 'Do Brasil · ' : '';
+  if (item.badge) return `${item.badge} · ${origin}${ALI_NOTE}`;
+  if (item.rating === null) return null;
+  const sales = item.sales > 0 ? ` · ${item.sales >= 1000 ? `${Math.floor(item.sales / 1000)} mil+` : item.sales} vendas` : '';
+  return `Vendedor bem avaliado · nota ${item.rating.toFixed(1).replace('.', ',')}${sales} · ${origin}${ALI_NOTE}`;
 }
 function aliSales(trade: { realTradeCount?: string | undefined; tradeDesc?: string | undefined } | undefined): number {
   if (trade?.realTradeCount && /^\d+$/.test(trade.realTradeCount)) return Number(trade.realTradeCount);
@@ -221,8 +247,8 @@ function balancedJson(text: string, start: number): string | null {
   return null;
 }
 const aliPage = z.object({ data: z.object({ root: z.object({ fields: z.object({ mods: z.object({ itemList: z.object({ content: z.array(z.unknown()) }).optional() }) }) }) }) });
-const aliItem = z.object({ productId: z.string().regex(/^\d+$/), title: z.object({ displayTitle: z.string() }), prices: z.object({ salePrice: z.object({ currencyCode: z.string(), minPrice: z.number().positive() }) }), image: z.object({ imgUrl: z.string() }).optional(), sellingPoints: z.array(z.object({ sellingPointTagId: z.string().optional() })).optional(), evaluation: z.object({ starRating: z.number().optional() }).optional(), trade: z.object({ realTradeCount: z.string().optional(), tradeDesc: z.string().optional() }).optional() });
-// Returns null when the page is not a readable search result; only trusted listings in BRL are kept.
+const aliItem = z.object({ productId: z.string().regex(/^\d+$/), title: z.object({ displayTitle: z.string() }), prices: z.object({ salePrice: z.object({ currencyCode: z.string(), minPrice: z.number().positive() }) }), image: z.object({ imgUrl: z.string() }).optional(), sellingPoints: z.array(z.object({ sellingPointTagId: z.string().optional(), tagContent: z.object({ tagText: z.string().optional() }).optional() })).optional(), evaluation: z.object({ starRating: z.number().optional() }).optional(), trade: z.object({ realTradeCount: z.string().optional(), tradeDesc: z.string().optional() }).optional() });
+// Returns null when the page is not a readable search result; only listings in BRL that `aliexpressTrust` accepts are kept, cheapest first.
 // Listings the user linked directly skip the price filters, never the trust rule.
 export function parseAliexpressOffers(html: string, term: string, floor = 0, directUrls: string[] = []): Offer[] | null {
   const direct = new Set(directUrls.map(aliItemId).filter((id): id is string => !!id));
@@ -234,14 +260,14 @@ export function parseAliexpressOffers(html: string, term: string, floor = 0, dir
     const parsed = aliItem.safeParse(item); if (!parsed.success) return [];
     const i = parsed.data;
     const tags = new Set(i.sellingPoints?.map(s => s.sellingPointTagId));
-    const trust = aliexpressTrust({ badge: tags.has('common_brand_plus_atm') ? 'Marcas+' : tags.has('choice_atm') ? 'Choice' : null, rating: i.evaluation?.starRating ?? null, sales: aliSales(i.trade) });
+    const trust = aliexpressTrust({ badge: tags.has('common_brand_plus_atm') ? 'Marcas+' : tags.has('choice_atm') ? 'Choice' : i.sellingPoints?.some(point => /loja oficial|official store/i.test(point.tagContent?.tagText ?? '')) ? 'Loja Oficial' : null, rating: i.evaluation?.starRating ?? null, sales: aliSales(i.trade), local: !!i.sellingPoints?.some(point => /\bdo brasil\b/i.test(point.tagContent?.tagText ?? '')) });
     if (i.prices.salePrice.currencyCode !== 'BRL' || !trust || !(direct.has(i.productId) || matchesProduct(term, i.title.displayTitle))) return [];
     return [{ title: i.title.displayTitle, store: 'AliExpress', price: i.prices.salePrice.minPrice, original_price: null, payment_condition: trust, url: `https://pt.aliexpress.com/item/${i.productId}.html`, image_url: i.image ? (i.image.imgUrl.startsWith('//') ? `https:${i.image.imgUrl}` : i.image.imgUrl) : null }];
   });
   // Listings show their cheapest variation, so far-below-typical prices are accessories or parts.
   const prices = offers.map(o => o.price).sort((a, b) => a - b); const median = prices[Math.floor(prices.length / 2)] ?? 0;
   const chosen = sortedOffers(offers.filter(o => direct.has(aliItemId(o.url) ?? '')));
-  return sortedOffers([...chosen, ...sortedOffers(offers.filter(o => !direct.has(aliItemId(o.url) ?? '') && o.price >= Math.max(floor, median * 0.6)))].slice(0, Math.max(3, chosen.length)));
+  return sortedOffers([...chosen, ...sortedOffers(offers.filter(o => !direct.has(aliItemId(o.url) ?? '') && o.price >= Math.max(floor, median * 0.6)))].slice(0, Math.max(4, chosen.length)));
 }
 async function aliexpressOffers(term: string, floor: number, directUrls: string[] = []): Promise<{ offers: Offer[]; status: string }> {
   const url = aliexpressSearchUrl(term); let offers: Offer[] | null = null;
@@ -257,7 +283,7 @@ async function aliexpressOffers(term: string, floor: number, directUrls: string[
     try { const html = await scrapeStorePage(url, 'aliexpress'); offers = html ? parseAliexpressOffers(html, term, floor, directUrls) : null; }
     catch (error) { console.error('Leitura AliExpress:', error); }
   }
-  return { offers: offers ?? [], status: `AliExpress: ${offers?.length ? `${offers.length} oferta(s) confirmada(s)` : offers ? 'sem oferta de vendedor confiável' : 'acesso ou preço não confirmado'}` };
+  return { offers: offers ?? [], status: `AliExpress: ${offers?.length ? `${offers.length} oferta(s) confirmada(s)` : offers ? 'sem oferta aceita' : 'acesso ou preço não confirmado'}` };
 }
 const searchWords = (term: string) => term.replace(/\([^)]*\bou\b[^)]*\)/gi, ' ').replace(/[()"”]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
 const pichauItem = z.object({ name: z.string(), url_key: z.string().min(5), stock_status: z.string(), image: z.object({ url: z.string() }).nullish(), pichau_prices: z.object({ avista: z.number().positive(), avista_method: z.string(), final_price: z.number().positive() }) });
@@ -327,19 +353,20 @@ function createGate(size: number): Gate {
 }
 const ungated: Gate = task => task();
 // Product pages the page reader may open per store and search: none where it is known to be walled or unnecessary.
-const READER_PAGES: Record<string, number> = { 'KaBuM!': 0, 'Mercado Livre': 0, Shopee: 0, 'Amazon BR': 1, Patoloco: 1, FGTEC: 1, WAZ: 1, 'Guerra Digital': 1, 'GK InfoStore': 1 };
-const readerPages = (store: string) => READER_PAGES[store] ?? 2;
+const READER_PAGES: Record<string, number> = { Pichau: 2, TerabyteShop: 2, Gigantec: 2, Inpower: 2, Magalu: 2, 'KaBuM!': 0, 'Mercado Livre': 0, Shopee: 0, 'Amazon BR': 1, Patoloco: 1, FGTEC: 1, WAZ: 1, 'Guerra Digital': 1, 'GK InfoStore': 1, 'Livraria Leitura': 1, 'Livraria da Travessa': 1, 'Martins Fontes Paulista': 1, 'Livraria da Vila': 1, Panini: 1, HarperCollins: 1, 'Estante Virtual': 1, 'Companhia das Letras': 1, 'LG Brasil': 1, Fortrek: 1, 'Editora Aleph': 1, 'DarkSide Books': 1 };
+const readerPages = (store: string) => READER_PAGES[store] ?? 1;
 const CORE_STORES = new Set(['KaBuM!', 'Pichau', 'TerabyteShop', 'Mercado Livre', 'Shopee']);
-async function getOffer(link: string, title: string, term: string, allowScrape = false, gate: Gate = ungated): Promise<{ offer: Offer | null; blocked: boolean }> {
-  const url = await resolveUrl(link); if (!url) return { offer: null, blocked: false }; const store = storeForUrl(url); if (!store) return { offer: null, blocked: false };
+// `direct` marks a link the user registered: the page is the product by definition, so its title is not matched against the name.
+async function getOffer(link: string, title: string, term: string, allowScrape = false, gate: Gate = ungated, direct = false): Promise<{ offer: Offer | null; blocked: boolean }> {
+  const resolved = await resolveUrl(link); const url = resolved ? cleanLink(resolved) : null; if (!url) return { offer: null, blocked: false }; const store = storeForUrl(url); if (!store) return { offer: null, blocked: false };
   let price: number | null = null; let image: string | null = null;
   let condition = 'Preço informado pela loja · confirme pagamento'; let original: number | null = null;
   let blocked = false;
   try {
     await gate(async () => {
-      const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(6500), headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'text/html', 'Accept-Language': 'pt-BR,pt;q=0.9' } });
+      const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(6500), headers: storeForUrl(url) === 'Amazon BR' ? BROWSER_HEADERS : { 'User-Agent': 'Mozilla/5.0', Accept: 'text/html', 'Accept-Language': 'pt-BR,pt;q=0.9' } });
       if (response.ok) {
-        const html = (await response.text()).slice(0, 2000000); const data = extractJsonOffer(html, term, url);
+        const html = (await response.text()).slice(0, 2000000); const data = extractJsonOffer(html, term, url, direct);
         blocked = !data && /Login Necessário|verificação de segurança|captcha|access denied|Just a moment|Não é possível acessar/i.test(html);
         if (data) { price = data.price; image = data.image; title = data.name; condition = data.condition; original = data.original; }
       } else { blocked = true; await response.body?.cancel(); }
@@ -347,58 +374,73 @@ async function getOffer(link: string, title: string, term: string, allowScrape =
   } catch { blocked = true; /* No unverified snippet is treated as a product price. */ }
   if (!price && allowScrape) {
     try {
-      const html = await gate(() => scrapeStorePage(url)); const data = html ? extractJsonOffer(html, term, url) : null;
+      const html = await gate(() => scrapeStorePage(url)); const data = html ? extractJsonOffer(html, term, url, direct) : null;
       if (data) { price = data.price; image = data.image; title = data.name; condition = data.condition; original = data.original; blocked = false; }
     } catch (error) { console.error(`Leitura ${store}:`, error); blocked = true; }
   }
   if (!price) return { offer: null, blocked };
   return { offer: { title, url, store, price, original_price: original, payment_condition: condition, image_url: image }, blocked: false };
 }
-function cleanLink(link: string): string { try { const u = new URL(link); u.searchParams.delete('srsltid'); u.hash = ''; return u.href; } catch { return link; } }
-export async function collectOffers(term: string, directUrls: string[] = [], aliexpressFloor = 0) {
-  const aliexpress = aliexpressOffers(term, aliexpressFloor, directUrls);
+const BROWSER_HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9' };
+// A registered link is recognised by store page, whatever tracking parameters it carries.
+function linkKey(link: string): string { try { const u = new URL(canonicalOfferUrl(link)); return `${u.hostname.replace(/^www\./, '')}${u.pathname.replace(/\/$/, '')}`; } catch { return link; } }
+function cleanLink(link: string): string { try { const u = new URL(canonicalOfferUrl(link)); u.searchParams.delete('srsltid'); u.hash = ''; return u.href; } catch { return link; } }
+export async function collectOffers(term: string, directUrls: string[] = [], aliexpressFloor = 0, category: string | null = null) {
+  // Every product is looked up in every national store of the list, whatever its category; AliExpress only in the categories that allow it.
+  const aliexpress = aliexpressAllowed(category) ? aliexpressOffers(term, aliexpressFloor, directUrls) : null;
   // With affiliate API credentials, Shopee prices come from its API instead of its login-walled pages.
   const shopeeApi = shopeeConfigured(); const shopee = shopeeApi ? shopeeOffers(term, aliexpressFloor) : null;
   // Each store's own search knows its stock, which a web search does not.
   const pichau = pichauOffers(term); const terabyte = terabyteCandidates(term); const kabum = kabumCandidates(term);
-  // Every store gets its own search budget; a dominant store cannot hide the others.
-  const searches = await Promise.all(storeSearches(term).filter(search => !(shopeeApi && search.store === 'Shopee')).map(async ({ store, query }) => {
-    try { return { store, results: await serperSearch(query), failed: false }; }
-    catch (error) { console.error(`Busca ${store}:`, error); return { store, results: { organic: [] }, failed: true }; }
+  // A few plain searches by name; a failed one never stops the others, the registered links or the stores' own searches.
+  const web = await Promise.all(webSearches(term).map(async query => {
+    try { return { organic: (await serperSearch(query)).organic ?? [], failed: false, code: '' }; }
+    catch (error) { console.error('Busca na web:', error); return { organic: [], failed: true, code: /\((\d{3})\)/.exec(error instanceof Error ? error.message : '')?.[1] ?? '' }; }
   }));
+  const organic = web.flatMap(search => search.organic);
+  const searches = STORES.filter(store => store !== 'AliExpress' && !(shopeeApi && store === 'Shopee')).map(store => ({ store: store as string, results: { organic: organic.filter(r => storeForUrl(r.link) === store) } }));
   const offers: Offer[] = [];
   const statuses: string[] = [];
   const found: Listing[] = [];
   const gate = createGate(5);
+  const directLinks = new Set(directUrls.map(linkKey)); const isDirect = (link: string) => directLinks.has(linkKey(link));
   // Stores are read side by side; results are merged in the store order, so the outcome never depends on timing.
   const stores = await Promise.all(searches.map(async search => {
     const own = search.store === 'Pichau' ? await pichau : null; const inStock = search.store === 'TerabyteShop' ? await terabyte ?? [] : search.store === 'KaBuM!' ? await kabum : [];
-    const candidates = [...directUrls.filter(link => storeForUrl(link) === search.store).map(link => ({ link, title: term })), ...inStock, ...(own ? [] : search.results.organic ?? []).filter(r => matchesProduct(term, r.title) || r.title.startsWith('https://'))];
-    const unique = [...new Map(candidates.map(r => { try { const u = new URL(r.link); u.searchParams.delete('srsltid'); u.hash = ''; return [u.href, { ...r, link: u.href }] as const; } catch { return [r.link, r] as const; } })).values()].slice(0, CORE_STORES.has(search.store) ? 4 : 3);
+    const candidates = [...directUrls.filter(link => storeForUrl(link) === search.store).map(link => ({ link, title: term })), ...inStock, ...(own ? [] : search.results.organic ?? []).filter(r => matchesProduct(term, r.title))];
+    const unique = [...new Map(candidates.map(r => { try { const u = new URL(canonicalOfferUrl(r.link)); u.searchParams.delete('srsltid'); u.hash = ''; return [u.href, { ...r, link: u.href }] as const; } catch { return [r.link, r] as const; } })).values()].slice(0, CORE_STORES.has(search.store) ? 4 : 3);
     // Every product link of the store is kept as a listing, priced or not, for equivalence checks.
     const listed: Listing[] = [];
     for (const r of [...unique, ...(search.results.organic ?? [])].slice(0, 12)) if (isProductUrl(r.link) && storeForUrl(r.link) === search.store) listed.push({ title: r.title, store: search.store, url: cleanLink(r.link), price: null, payment_condition: null });
-    const results = await Promise.all(unique.map((r, index) => getOffer(r.link, r.title, term, index < readerPages(search.store), gate)));
+    const results = await Promise.all(unique.map((r, index) => getOffer(r.link, r.title, term, index < readerPages(search.store), gate, isDirect(r.link))));
     let priced = [...(own ?? []), ...results.flatMap(result => result.offer && result.offer.store === search.store ? [result.offer] : [])];
+    // A registered Amazon link wins over anything the search found: other variations never overwrite the linked offer.
+    if (search.store === 'Amazon BR' && priced.some(o => isDirect(o.url))) priced = priced.filter(o => isDirect(o.url));
+    // On Magalu, partner sellers count only for books, which Magalu rarely sells itself.
+    if (search.store === 'Magalu' && category !== 'Livros') priced = priced.filter(o => o.payment_condition.startsWith(MAGALU_OWN));
     // On Amazon, what Amazon itself sells and delivers comes before partner sellers.
     if (search.store === 'Amazon BR' && priced.some(o => o.payment_condition.startsWith(AMAZON_OWN))) priced = priced.filter(o => o.payment_condition.startsWith(AMAZON_OWN));
     const blocked = results.some(result => result.blocked);
-    return { listed, priced, status: `${search.store}: ${priced.length ? `${priced.length} oferta(s) confirmada(s)` : search.failed ? 'busca indisponível' : blocked ? 'acesso ou preço não confirmado' : 'sem oferta confirmada'}` };
+    // Stores the search did not reach are counted together instead of listed one by one.
+    return { listed, priced, status: priced.length ? `${search.store}: ${priced.length} oferta(s) confirmada(s)` : unique.length ? `${search.store}: ${blocked ? 'acesso ou preço não confirmado' : 'sem oferta confirmada'}` : null };
   }));
-  for (const store of stores) { found.push(...store.listed); offers.push(...store.priced); statuses.push(store.status); }
+  for (const store of stores) { found.push(...store.listed); offers.push(...store.priced); if (store.status) statuses.push(store.status); }
   if (shopee) { const result = await shopee; offers.push(...result.offers); statuses.push(result.status); }
-  const ali = await aliexpress; offers.push(...ali.offers); statuses.push(ali.status);
-  if (searches.every(search => search.failed)) throw new Error('As buscas não foram concluídas. Confira a conexão e o saldo do Serper.');
+  if (aliexpress) { const ali = await aliexpress; offers.push(...ali.offers); statuses.push(ali.status); }
+  const silent = stores.filter(store => !store.status).length; if (silent) statuses.push(`${silent} loja(s) sem resultado nesta busca`);
+  // A web search that fails is reported, never thrown: prices from links and store searches are still saved.
+  if (web.some(search => search.failed)) statuses.push(web.every(search => search.failed) ? `Busca na web indisponível nesta atualização (${web.find(search => search.code)?.code ? `erro ${web.find(search => search.code)?.code} do Serper` : 'sem resposta do Serper'}; confira a conexão e o saldo)` : 'Busca na web parcial nesta atualização');
   const sorted = sortedOffers([...new Map(offers.map(o => [o.url, o])).values()]);
   const priced = new Set(sorted.map(o => o.url));
   const listings: Listing[] = [...sorted.map(o => ({ title: o.title, store: o.store, url: o.url, price: o.price, payment_condition: o.payment_condition })), ...[...new Map(found.map(l => [l.url, l])).values()].filter(l => !priced.has(l.url) && !l.title.startsWith('https://'))];
   return { offers: sorted, listings, summary: statuses.join(' · ') };
 }
 async function recheckOffers(offers: Offer[], term: string, floor: number, directUrls: string[]): Promise<Offer[]> {
+  const directLinks = new Set(directUrls.map(linkKey));
   const second: Offer[] = []; const shopeeApi = shopeeConfigured(); const listed = offers.some(o => o.store === 'Pichau') ? await pichauOffers(term) ?? [] : []; const again = new Set(listed.map(o => o.url));
   const pages = offers.filter(o => o.store !== 'AliExpress' && !(shopeeApi && o.store === 'Shopee') && !again.has(o.url));
   for (let i = 0; i < pages.length; i += 3) {
-    const batch = await Promise.all(pages.slice(i, i + 3).map(o => getOffer(o.url, o.title, term, readerPages(o.store) > 0)));
+    const batch = await Promise.all(pages.slice(i, i + 3).map(o => getOffer(o.url, o.title, term, readerPages(o.store) > 0, ungated, directLinks.has(linkKey(o.url)))));
     for (const result of batch) if (result.offer) second.push(result.offer);
   }
   if (listed.length) second.push(...listed);
@@ -410,7 +452,7 @@ export async function findOffers(term: string, directUrls: string[] = []): Promi
 export async function syncProduct(client: SupabaseClient<Database>, product: Product) {
   // AliExpress listings far below the user's goal are variations or accessories, not the product.
   const floor = product.target_price * 0.5;
-  const collected = await collectOffers(product.name, product.direct_urls, floor);
+  const collected = await collectOffers(product.name, product.direct_urls, floor, product.category);
   // Nothing is saved before the title passes the negative keywords and the price passes the 35%-of-goal floor.
   const valid = collected.offers.filter(o => isValidProductTitle(o.title, product.category, product.name) && passesPriceFloor(o.price, product.target_price));
   const dropped = collected.offers.length - valid.length;

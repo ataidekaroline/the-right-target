@@ -1,8 +1,8 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { storeForUrl } from './monitor';
-const productInput = z.object({ name: z.string().trim().min(2).max(220), category: z.enum(['Placas de Vídeo','Monitores','Armazenamento & RAM','Controles & Periféricos','Console','Outros']), target_price: z.number().positive().max(1000000), is_urgent: z.boolean(), direct_urls: z.array(z.string().url().refine(url => !!storeForUrl(url), 'Use apenas links das lojas permitidas.')).max(5) });
+import { CATEGORIES, storeForUrl } from './monitor';
+const productInput = z.object({ name: z.string().trim().min(2).max(220), category: z.enum(CATEGORIES), target_price: z.number().positive().max(1000000), is_urgent: z.boolean(), direct_urls: z.array(z.string().url().refine(url => !!storeForUrl(url), 'Use apenas links das lojas permitidas.')).max(5) });
 function checkOwner(claims: Record<string, unknown>) { if (claims['email'] !== 'owner@example.com') throw new Error('Acesso não autorizado.'); }
 export const listProducts = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   checkOwner(context.claims);

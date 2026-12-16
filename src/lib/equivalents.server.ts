@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { applyVerdicts, isProductUrl, storeForUrl, type Listing, type Match } from './monitor';
 import { collectOffers } from './prices.server';
 
-const STORE_SUFFIX = /\s*[|\-–—]\s*(kabum!?|pichau|terabyte\s?shop|terabyte|mercado\s?livre|shopee[^|]*|aliexpress[^|]*|amazon[^|]*|gigantec|patoloco|gk\s?infostore|waz|guerra\s?digital|inpower[^|]*|fgtec|magalu|magazine\s?luiza)\s*$/i;
+const STORE_SUFFIX = /\s*[|\-–—]\s*(kabum!?|pichau|terabyte\s?shop|terabyte|mercado\s?livre|shopee[^|]*|aliexpress[^|]*|amazon[^|]*|gigantec|patoloco|gk\s?infostore|waz|guerra\s?digital|inpower[^|]*|fgtec|livraria[^|]*|martins\s?fontes[^|]*|panini[^|]*|harpercollins[^|]*|estante\s?virtual|companhia\s?das\s?letras|magalu|magazine\s?luiza)\s*$/i;
 // A page title counts only when it names a product, never a login, captcha or store home page.
 export function titleFromPage(html: string): string | null {
   const raw = /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(html)?.[1] ?? /<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1];

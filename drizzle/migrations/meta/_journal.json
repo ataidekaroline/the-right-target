@@ -43,6 +43,34 @@
       "when": 1797124134519,
       "tag": "0005_telegram_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797130034095,
+      "tag": "0006_add_bookstores_to_trusted_stores",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797130750157,
+      "tag": "0007_add_companhia_das_letras_to_trusted_stores",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797224075239,
+      "tag": "0008_add_lg_fortrek_aleph_darkside_to_trusted_stores",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797294508505,
+      "tag": "0009_add_national_stores_to_trusted_stores",
+      "breakpoints": true
     }
   ]
 }

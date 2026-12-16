@@ -22,7 +22,7 @@ export function parseShopeeOffers(body: unknown, term: string, floor = 0): Offer
     return [{ title: i.productName, store: 'Shopee', price: i.priceMin, original_price: null, payment_condition: CONDITION, url: `https://shopee.com.br/product/${i.shopId}/${i.itemId}`, image_url: i.imageUrl ?? null }];
   });
   const prices = offers.map(o => o.price).sort((a, b) => a - b); const median = prices[Math.floor(prices.length / 2)] ?? 0;
-  return sortedOffers(offers.filter(o => o.price >= Math.max(floor, median * 0.6))).slice(0, 3);
+  return sortedOffers(offers.filter(o => o.price >= Math.max(floor, median * 0.6))).slice(0, 4);
 }
 export async function shopeeOffers(term: string, floor: number): Promise<{ offers: Offer[]; status: string }> {
   const appId = process.env['SHOPEE_APP_ID']; const secret = process.env['SHOPEE_APP_SECRET']; let offers: Offer[] | null = null;

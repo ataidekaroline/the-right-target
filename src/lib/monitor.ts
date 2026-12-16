@@ -3,15 +3,27 @@ export type Product = Database['public']['Tables']['monitored_products']['Row'] 
 export type History = Database['public']['Tables']['price_history']['Row'];
 export type SavedOffer = Database['public']['Tables']['product_offers']['Row'];
 export type Offer = { title: string; store: string; price: number; original_price: number | null; payment_condition: string; url: string; image_url: string | null };
-export const STORES = ['KaBuM!', 'Pichau', 'TerabyteShop', 'Amazon BR', 'AliExpress', 'Gigantec', 'Patoloco', 'GK InfoStore', 'WAZ', 'Guerra Digital', 'Inpower', 'FGTEC', 'Magalu', 'Mercado Livre', 'Shopee'] as const;
-export const CATEGORIES = ['Placas de Vídeo', 'Monitores', 'Armazenamento & RAM', 'Controles & Periféricos', 'Console', 'Outros'] as const;
-const STORE_DOMAINS: Record<string, string> = { 'kabum.com.br': 'KaBuM!', 'pichau.com.br': 'Pichau', 'terabyteshop.com.br': 'TerabyteShop', 'mercadolivre.com.br': 'Mercado Livre', 'mercadolibre.com': 'Mercado Livre', 'shopee.com.br': 'Shopee', 'aliexpress.com': 'AliExpress', 'amazon.com.br': 'Amazon BR', 'gigantec.com.br': 'Gigantec', 'patoloco.com.br': 'Patoloco', 'gkinfostore.com.br': 'GK InfoStore', 'waz.com.br': 'WAZ', 'guerradigital.com.br': 'Guerra Digital', 'inpower.com.br': 'Inpower', 'fgtec.com.br': 'FGTEC', 'magazineluiza.com.br': 'Magalu' };
-// Marketplaces are searched for product pages only, never their listing pages.
-const SEARCH_HINTS: Record<string, string> = { 'Mercado Livre': ' inurl:MLB -site:lista.mercadolivre.com.br' };
-export function storeSearches(term: string) {
-  const clean = term.replace(/\([^)]*\bou\b[^)]*\)/gi, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
-  return Object.entries(STORE_DOMAINS).filter(([domain]) => domain !== 'mercadolibre.com' && domain !== 'aliexpress.com').map(([domain, store]) => ({ store, query: `${clean} site:${domain}${SEARCH_HINTS[store] ?? ''}` }));
+export const STORES = ['KaBuM!', 'Pichau', 'TerabyteShop', 'Amazon BR', 'AliExpress', 'Gigantec', 'Patoloco', 'GK InfoStore', 'WAZ', 'Guerra Digital', 'Inpower', 'FGTEC', 'Magalu', 'Mercado Livre', 'Shopee', 'Livraria Leitura', 'Livraria da Travessa', 'Martins Fontes Paulista', 'Livraria da Vila', 'Panini', 'HarperCollins', 'Estante Virtual', 'Companhia das Letras', 'LG Brasil', 'Fortrek', 'Editora Aleph', 'DarkSide Books', 'Samsung', 'Motorola', 'Lenovo', 'Realme', 'ASUS', 'Fast Shop', 'Casas Bahia', 'Ponto Frio', 'Avell', 'Acer', 'Dell', 'Alligator Shop', 'Kalunga', 'Made in Brazil', 'Harmonia Musical', 'Mundomax', 'Multisom', 'Serenata', 'Krunner', 'Ninja Som', 'Comix', 'Mundos Infinitos', 'Pipoca & Nanquim', 'NewPOP', 'Livrarias Curitiba'] as const;
+// AliExpress is searched only where import taxes are worth it: peripherals, memory and SSDs. Everything else is tracked in the national stores only.
+const ALIEXPRESS_CATEGORIES: readonly string[] = ['Controles & Periféricos', 'Armazenamento & RAM'];
+export function aliexpressAllowed(category: string | null): boolean { return category !== null && ALIEXPRESS_CATEGORIES.includes(category); }
+export const CATEGORIES = ['Placas de Vídeo', 'Monitores', 'Armazenamento & RAM', 'Controles & Periféricos', 'Console', 'Outros Eletrônicos', 'Smartphones', 'Tablets', 'Instrumentos Musicais', 'Notebooks', 'Notebook Gamer', 'Livros', 'Outros'] as const;
+// An Amazon product is its ASIN: tracking parameters and title slugs are dropped, so the page read is always the linked one.
+export function amazonAsin(value: string): string | null { try { return storeForUrl(value) === 'Amazon BR' ? /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/.exec(new URL(value).pathname)?.[1] ?? null : null; } catch { return null; } }
+export function canonicalOfferUrl(value: string): string { const asin = amazonAsin(value); return asin ? `https://www.amazon.com.br/dp/${asin}` : value; }
+const STORE_DOMAINS: Record<string, string> = { 'kabum.com.br': 'KaBuM!', 'pichau.com.br': 'Pichau', 'terabyteshop.com.br': 'TerabyteShop', 'mercadolivre.com.br': 'Mercado Livre', 'mercadolibre.com': 'Mercado Livre', 'shopee.com.br': 'Shopee', 'aliexpress.com': 'AliExpress', 'amazon.com.br': 'Amazon BR', 'gigantec.com.br': 'Gigantec', 'patoloco.com.br': 'Patoloco', 'gkinfostore.com.br': 'GK InfoStore', 'waz.com.br': 'WAZ', 'guerradigital.com.br': 'Guerra Digital', 'inpower.com.br': 'Inpower', 'fgtec.com.br': 'FGTEC', 'magazineluiza.com.br': 'Magalu', 'leitura.com.br': 'Livraria Leitura', 'travessa.com.br': 'Livraria da Travessa', 'martinsfontespaulista.com.br': 'Martins Fontes Paulista', 'livrariadavila.com.br': 'Livraria da Vila', 'panini.com.br': 'Panini', 'harpercollins.com.br': 'HarperCollins', 'estantevirtual.com.br': 'Estante Virtual', 'companhiadasletras.com.br': 'Companhia das Letras', 'lg.com': 'LG Brasil', 'fortrek.com.br': 'Fortrek', 'aleph.com.br': 'Editora Aleph', 'editoraaleph.com.br': 'Editora Aleph', 'darksidebooks.com.br': 'DarkSide Books', 'shop.samsung.com': 'Samsung', 'motorola.com.br': 'Motorola', 'lenovo.com': 'Lenovo', 'realmestore.com.br': 'Realme', 'asus.com': 'ASUS', 'fastshop.com.br': 'Fast Shop', 'casasbahia.com.br': 'Casas Bahia', 'pontofrio.com.br': 'Ponto Frio', 'avell.com.br': 'Avell', 'br-store.acer.com': 'Acer', 'dell.com': 'Dell', 'alligatorshop.com.br': 'Alligator Shop', 'kalunga.com.br': 'Kalunga', 'madeinbrazil.com.br': 'Made in Brazil', 'harmoniamusical.com.br': 'Harmonia Musical', 'mundomax.com.br': 'Mundomax', 'multisom.com.br': 'Multisom', 'serenata.com.br': 'Serenata', 'krunner.com.br': 'Krunner', 'ninjasom.com.br': 'Ninja Som', 'comix.com.br': 'Comix', 'mundosinfinitos.com.br': 'Mundos Infinitos', 'pipocaenanquim.com.br': 'Pipoca & Nanquim', 'lojanewpop.com.br': 'NewPOP', 'livrariascuritiba.com.br': 'Livrarias Curitiba' };
+// Worldwide brand sites count only on their Brazilian store pages.
+const BRAZIL_PATHS: Record<string, RegExp> = { Samsung: /^\/br\//i, Lenovo: /^\/br\//i, ASUS: /^\/br\//i, Dell: /^\/pt-br\//i };
+// One store list serves every category. The web is searched by the product's name alone, in a few plain queries; results are then filtered against the store list in code.
+export function webSearches(term: string): string[] {
+  // Brand and main model only: alternatives in parentheses, commas and the tail of secondary specs are left out; the exact model is still checked in each result's title.
+  const clean = term.replace(/\([^)]*\bou\b[^)]*\)/gi, ' ').replace(/[(),;"”']/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
+  // One search per product per update: each Serper request is a paid credit.
+  return [clean];
 }
+// The scheduled sweep skips a product checked less than six hours ago; adding a product and the manual refresh never go through this.
+export const SYNC_CACHE_HOURS = 6;
+export function needsSync(lastCheckedAt: string | null, now: number): boolean { return lastCheckedAt === null || now - new Date(lastCheckedAt).getTime() >= SYNC_CACHE_HOURS * 3600000; }
 export function storeForUrl(value: string): string | null {
   try { const u = new URL(value); if (u.protocol !== 'https:' || u.username || u.password || u.port) return null; return Object.entries(STORE_DOMAINS).find(([domain]) => u.hostname === domain || u.hostname.endsWith('.' + domain))?.[1] ?? null; } catch { return null; }
 }
@@ -28,8 +40,11 @@ export function isProductUrl(value: string): boolean {
   if (storeForUrl(value) === 'Guerra Digital') return /^\/produtos\/[a-z0-9-]{10,}\/?$/i.test(u.pathname);
   if (storeForUrl(value) === 'WAZ') return /^\/[a-z0-9-]{10,}\/p$/i.test(u.pathname);
   if (storeForUrl(value) === 'Gigantec' || storeForUrl(value) === 'GK InfoStore') return /^\/[a-z0-9-]{10,}\.html$/i.test(u.pathname);
+  // LG's official store is its Brazilian site only, on a page that ends in a model code.
+  if (storeForUrl(value) === 'LG Brasil') return /^\/br\/(?:[a-z0-9-]+\/)+[a-z0-9-]*\d[a-z0-9-]*\/?$/i.test(u.pathname);
+  const brazil = BRAZIL_PATHS[storeForUrl(value) ?? '']; if (brazil && !brazil.test(u.pathname)) return false;
   if (['Patoloco', 'Inpower', 'FGTEC'].includes(storeForUrl(value) ?? '')) return /^\/[a-z0-9-]{20,}\/?$/i.test(u.pathname);
-  return u.pathname.length > 10 && !/^\/(busca|search|catalogo|categoria|categories|ofertas|hardware|perifericos|monitores)(\/|$)/i.test(u.pathname);
+  return u.pathname.length > 10 && !/^\/(busca|search|catalogo|categoria|categories|ofertas|hardware|perifericos|monitores|collections|autor|autores|blog)(\/|$)/i.test(u.pathname);
 }
 const PC3_NAMES: Record<string, string> = { '1066': '8500', '1333': '10600', '1600': '12800', '1866': '14900' };
 // Natural variations of a search: the plain name, then one per capacity listed as an alternative.
@@ -53,12 +68,13 @@ export function matchesProduct(term: string, title: string): boolean {
   const requested = normalize(core); const candidate = normalize(title).replace(/\bps(\d)\b/g, 'playstation $1');
   // A console search accepts consoles of that generation only, never its games, controllers, docks or the Pro model.
   if (/\b(playstation|xbox)\b/.test(requested) && !/\b(controle|headset|jogo|base|pro)\b/.test(requested) && (!/\bconsoles?\b/.test(candidate) || /\bpro\b/.test(candidate))) return false;
-  // "Ultimate 2" is neither "Ultimate 2C" nor "Ultimate 2.4": the number must follow its name and stand alone.
+  // "Ultimate 2" is neither "Ultimate 2C" nor "Ultimate 2.4": the number must follow its name and stand alone; "Vol. 2" still counts.
   for (const generation of core.matchAll(/(?:([A-Za-zÀ-ÿ]{3,})\s+)?(?<![\d.,])\b(\d{1,2})\b(?![.,]\d|\s*["”])/g)) {
     const before = generation[1] ? `\\b${normalize(generation[1])}\\s+` : '\\b';
-    if (!new RegExp(`${before}${generation[2]}\\b(?!\\s?[b-df-np-z]\\b)(?!\\s\\d)`).test(candidate)) return false;
+    if (!new RegExp(`${before}(?:(?:vol|volume|livro|tomo|parte) )?${generation[2]}\\b(?!\\s?[b-df-np-z]\\b)(?!\\s\\d)`).test(candidate)) return false;
   }
-  if (/\b(cabo|suporte|capa|pelicula|adaptador|reparo|conserto|jogo|bolsa|skin|adesivo|substituicao|faceplate|botao|case|estojo|carregamento|carregador|dock|grip|protetor|caixa vazia)\b/.test(candidate) && !/\b(cabo|suporte|capa|pelicula|adaptador|jogo|bolsa|skin|adesivo|botao|case|estojo|carregador|dock|grip)\b/.test(requested)) return false;
+  // "Capa dura" and "capa comum" are book bindings, not a cover sold as an accessory.
+  if (/\b(cabo|suporte|capa|pelicula|adaptador|reparo|conserto|jogo|bolsa|skin|adesivo|substituicao|faceplate|botao|case|estojo|carregamento|carregador|dock|grip|protetor|caixa vazia)\b/.test(candidate.replace(/\bcapa (dura|comum|mole|flexivel|cartonada|brochura)\b/g, ' ')) && !/\b(cabo|suporte|capa|pelicula|adaptador|jogo|bolsa|skin|adesivo|botao|case|estojo|carregador|dock|grip)\b/.test(requested)) return false;
   const gpu = /rtx\s*(\d{4})/.exec(requested);
   if (gpu?.[1]) return new RegExp(`rtx\\s*(?:(?:dual|prime)\\s+)?${gpu[1]}\\b`).test(candidate) && !/\b(pc|computador|notebook)\b/.test(candidate) && !new RegExp(`rtx\\s*(?:(?:dual|prime)\\s+)?${gpu[1]}\\s*ti\\b`).test(candidate);
   const screen = /\b(\d{2})\s*(?:quad|qhd|ultrawide|curvo|polegadas)|\b(\d{2})\s*["”]/i.exec(term);
@@ -98,7 +114,7 @@ export function sortedOffers(offers: Offer[]): Offer[] { return offers.filter(o 
 // The discreet tag on a card names where the price was captured.
 export function storeTag(store: string, condition: string | null = null): string {
   if (store !== 'AliExpress') return store;
-  return condition?.startsWith('Marcas+') ? 'AliExpress Marcas+' : condition?.startsWith('Choice') ? 'AliExpress Choice' : 'AliExpress 4.6★+';
+  return condition?.startsWith('Marcas+') ? 'AliExpress Marcas+' : condition?.startsWith('Choice') ? 'AliExpress Choice' : condition?.startsWith('Loja Oficial') ? 'AliExpress Loja Oficial' : 'AliExpress 4.6★+';
 }
 export function hasStoreOffer(product: Product, store: string): boolean { return product.best_store === store || !!product.offer_stores?.includes(store); }
 
@@ -162,13 +178,22 @@ export function cheapestPerStore<T extends { store: string; price: number }>(off
   return [...stores.values()].sort((a, b) => a.price - b.price);
 }
 
+// The card compares one offer per store, and up to four sellers of each marketplace, cheapest first with no store preferred.
+const MARKETPLACES: readonly string[] = ['Mercado Livre', 'Shopee', 'AliExpress'];
+export function comparisonOffers<T extends { store: string; price: number }>(offers: T[]): T[] {
+  const kept = new Map<string, number>();
+  return [...offers].sort((a, b) => a.price - b.price).filter(offer => { const count = kept.get(offer.store) ?? 0; if (count >= (MARKETPLACES.includes(offer.store) ? 4 : 1)) return false; kept.set(offer.store, count + 1); return true; });
+}
+
 // A captured price far below the goal is an accessory or a wrong variation, never a real offer of the product.
 export const PRICE_FLOOR = 0.35;
 export function passesPriceFloor(price: number, target: number): boolean { return price >= target * PRICE_FLOOR; }
 // Negative keywords. `always` terms reject wherever they appear (condition, wrong spec, another kind of product);
 // `item` terms reject only when the listing IS that item: they come before the product's own noun, or the noun is missing.
 // A product that comes with one ("Monitor ... com suporte", "RTX 3060 Dual Fan") is still the product.
-const GLOBAL_ALWAYS = ['caixa vazia', 'somente caixa', 'apenas caixa', 'defeito', 'sucata', 'no estado', 'retirada de pecas', 'carcaca'];
+// Only new, sealed products: used, refurbished, open-box, display and mining items are rejected in every store.
+const USED_TERMS = ['usado', 'usada', 'seminovo', 'seminova', 'semi novo', 'semi nova', 'recondicionado', 'recondicionada', 'refurbished', 'open box', 'vitrine', 'mostruario', '95 novo', '98 novo', '99 novo', 'second hand', 'pre owned', 'minerada', 'mineracao', 'sem caixa', 'oem sem caixa'];
+const GLOBAL_ALWAYS = [...USED_TERMS, 'no box', 'caixa vazia', 'somente caixa', 'apenas caixa', 'defeito', 'sucata', 'no estado', 'retirada de pecas', 'carcaca'];
 const GLOBAL_ITEM = ['manual', 'adesivo', 'banner', 'poster', 'suporte', 'capa', 'case', 'bolsa', 'bag', 'pelicula', 'cabo', 'adaptador', 'extensor', 'riser', 'parafuso', 'kit limpeza'];
 const KIND_RULES: Record<ArtKind, { noun: RegExp | null; always: string[]; item: string[] }> = {
   gpu: { noun: /\b(placa de video|placa grafica|rtx|gtx|radeon|geforce)\b/, always: ['pc completo', 'computador gamer', 'notebook', 'laptop', 'egpu'], item: ['backplate', 'cooler', 'fan', 'ventoinha', 'waterblock', 'dissipador', 'cabo riser', 'suporte gpu', 'holder', 'dock'] },
@@ -180,12 +205,14 @@ const KIND_RULES: Record<ArtKind, { noun: RegExp | null; always: string[]; item:
   console: { noun: /\bconsoles?\b/, always: ['pulse 3d', 'psvr2', 'portal'], item: ['controle', 'dualsense', 'jogo', 'midia fisica', 'capa', 'faceplate', 'tampa', 'base vertical', 'estacao de carregamento', 'headset', 'adesivo', 'skin', 'cooler', 'bolsa', 'mochila'] },
   generic: { noun: null, always: [], item: [] },
 };
+// Books and comics carry their own lists: the general ones would reject real titles and bindings ("capa dura", "manual", "box").
+const BOOK_RULES = { noun: /\b(livros?|box|hqs?|mangas?|omnibus|graphic novel|edicao|volume|vol|capa dura|capa comum|brochura)\b/, always: [...USED_TERMS, 'resumo', 'fichamento', 'guia de estudo nao oficial', 'ebook', 'e book', 'edicao kindle', 'edicao digital', 'audiolivro', 'audiobook', 'audible'], item: ['marca pagina', 'marcador de pagina', 'marcadores de pagina', 'ecobag', 'caneca', 'camiseta', 'poster', 'adesivo', 'botton', 'chaveiro', 'caderno', 'agenda', 'fichario', 'capa protetora', 'sleeve', 'saquinho plastico', 'saquinhos plasticos'] };
 // Rejects accessories, parts, damaged items and wrong specifications by the listing's title. A term the monitored product's own name carries never blocks.
 export function isValidProductTitle(title: string, category: string, productName = ''): boolean {
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const candidate = normalize(title); const requested = normalize(productName); const rules = KIND_RULES[category === 'Placas de Vídeo' ? 'gpu' : category === 'Monitores' ? 'monitor' : category === 'Console' ? 'console' : productArtKind(productName, category)];
+  const candidate = normalize(title); const requested = normalize(productName); const books = category === 'Livros'; const rules = books ? BOOK_RULES : KIND_RULES[category === 'Placas de Vídeo' ? 'gpu' : category === 'Monitores' ? 'monitor' : category === 'Console' ? 'console' : productArtKind(productName, category)];
   const find = (text: string, term: string) => new RegExp(`\\b${term}(s|es)?\\b`).exec(text);
-  const always = [...GLOBAL_ALWAYS, ...rules.always]; const item = [...GLOBAL_ITEM, ...rules.item];
+  const always = books ? [...rules.always] : [...GLOBAL_ALWAYS, ...rules.always]; const item = books ? [...rules.item] : [...GLOBAL_ITEM, ...rules.item];
   // A DDR3 1333MHz module is neither another generation nor another frequency.
   if (rules === KIND_RULES.ram && /\bddr3\b/.test(requested)) {
     always.push('ddr4', 'ddr5');
